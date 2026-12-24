@@ -33,19 +33,30 @@ impl ToOps<u8> for &str {
     }
 }
 
+impl ToOps<u8> for String {
+    fn ops(self) -> Vec<Op<u8>> {
+        let bytes = self.as_bytes();
+        let mut ops = Vec::new();
+        for byte in bytes {
+            ops.push(Op::Match(*byte))
+        }
+        ops
+    }
+}
+
 impl<T: Parses> ToOps<T> for Vec<Op<T>> {
     fn ops(self) -> Vec<Op<T>> {
         self
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub enum Jmp {
     Up(usize),
     Back(usize),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub enum Op<T: Parses> {
     Matched,
     Match(T),

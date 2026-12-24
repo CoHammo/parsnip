@@ -1,4 +1,4 @@
-pub trait Parses: Default + std::fmt::Debug + Clone + PartialEq {
+pub trait Parses: Default + std::fmt::Debug + Clone + Copy + PartialEq {
     fn is_match(&self, other: &[u8]) -> bool;
     fn to_bytes(self) -> Box<[u8]>;
 }

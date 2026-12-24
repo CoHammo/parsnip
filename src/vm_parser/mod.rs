@@ -88,7 +88,7 @@ impl Parser {
     ) -> Events {
         let mut snips = source.snips();
         while let Some(snip) = snips.next() {
-            self.take_snip(&snip);
+            self.take_snip(snip);
         }
 
         if let Some(best) = self.best_match {
@@ -104,7 +104,7 @@ impl Parser {
         }
     }
 
-    pub fn take_snip<T: Parses, I: Iterator<Item = T> + Clone>(&mut self, snip: &Snip<T, I>) {
+    pub fn take_snip<T: Parses, I: Iterator<Item = T> + Clone>(&mut self, snip: Snip<T, I>) {
         while let Some((id, mut ip)) = self.threads.next_thread()
             && self.stat == Stat::Running
         {
