@@ -14,13 +14,13 @@ impl Jmp {
 
 #[derive(Debug, Clone, Copy)]
 pub enum Op {
-    Matched,
+    Done,
     Match(u8),
     MatchAny,
     Jump(Jmp),
-    Split(Jmp),
-    STok,
-    ETok,
+    Fork(Jmp),
+    STok(u16),
+    ETok(u16),
 }
 
 pub trait ToOps {
@@ -53,8 +53,8 @@ pub fn str(value: impl ToOps) -> Vec<Op> {
 
 pub fn tok(value: impl ToOps) -> Vec<Op> {
     let mut ops = Vec::new();
-    ops.push(Op::STok);
+    ops.push(Op::STok(0));
     ops.extend(value.ops());
-    ops.push(Op::ETok);
+    ops.push(Op::ETok(0));
     ops
 }

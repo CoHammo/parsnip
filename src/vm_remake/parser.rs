@@ -1,24 +1,14 @@
 use super::builders::Op;
 use super::bytecode::*;
+use super::events::*;
 use super::threads::*;
-
-#[derive(Debug)]
-struct Key {
-    byte: Option<u8>,
-    id: u16,
-}
-impl Key {
-    pub fn new(byte: Option<u8>, id: u16) -> Self {
-        Self { byte, id }
-    }
-}
 
 #[derive(Debug)]
 pub struct Parser {
     code: ByteCode,
     threads: Threads,
-    keys: Vec<Key>,
-    running: Vec<u16>,
+    events: Events,
+    best: Option<u32>,
 }
 
 impl Parser {
@@ -26,87 +16,82 @@ impl Parser {
         Self {
             code: ByteCode::new(ops),
             threads: Threads::new(),
-            keys: Vec::new(),
-            running: vec![1],
+            events: Events::new(),
+            best: None,
         }
     }
 
-    pub fn parse(&mut self, source: impl Iterator<Item = u8>) {
+    pub fn parse(&mut self, source: impl Iterator<Item = u8>) -> (bool, Option<Vec<Token>>) {
         let mut index: usize = 0;
         for byte in source {
             self.snip(index, Some(byte));
             index += 1;
         }
         self.snip(index, None);
-    }
-
-    fn check_keys(&mut self, byte: Option<u8>) {
-        if let Some(b) = byte {
-            for key in &self.keys {
-                if key.byte.is_none() {
-                    self.running.push(key.id);
-                } else if let Some(kb) = key.byte
-                    && kb == b
-                {
-                    self.running.push(key.id);
-                } else {
-                    self.threads.kill(key.id);
-                }
+        if let Some(event) = self.best {
+            if event != 0 {
+                (true, Some(self.events.build(event)))
+            } else {
+                (true, None)
             }
         } else {
-            for key in &self.keys {
-                self.running.push(key.id);
-            }
+            (false, None)
         }
-        self.keys.clear();
     }
 
     pub fn snip(&mut self, index: usize, byte: Option<u8>) {
-        self.check_keys(byte);
-        let mut ridx = 0;
-        let mut id: u16;
+        let mut id: u16 = self.threads.first;
         let mut ip: u16;
-        while ridx < self.running.len() {
-            id = unsafe { *self.running.get_unchecked(ridx) };
+        while id != 0 {
             ip = self.threads[id].ip;
-            ridx += 1;
             let mut comm: u8;
             loop {
                 comm = self.code[ip];
                 match comm {
-                    MATCHED => {}
+                    DONE => {
+                        self.best = Some(self.threads[id].event);
+                        break;
+                    }
                     MATCH => {
-                        let val = self.code[ip + 1];
-                        self.keys.push(Key::new(Some(val), id));
-                        ip += 2;
+                        if let Some(b) = byte {
+                            if self.code[ip + 1] != b {
+                                self.threads.kill(id);
+                            } else {
+                                self.threads[id].ip = ip + 2;
+                            }
+                        } else {
+                            self.threads.kill(id);
+                        }
                         break;
                     }
                     MATCH_ANY => {
-                        self.keys.push(Key::new(None, id));
-                        ip += 1;
+                        self.threads[id].ip = ip + 1;
                         break;
                     }
                     JUMP => {
-                        ip = self.code.get_target_at(ip);
+                        ip = self.code.get_u16(ip);
                     }
-                    SPLIT => {
-                        let target = self.code.get_target_at(ip);
+                    FORK => {
+                        let target = self.code.get_u16(ip);
                         ip += 3;
-                        let (new_id, fork_id) = self.threads.fork(id, ip, target);
-                        id = new_id;
-                        self.running.push(fork_id);
+                        self.threads.fork(id, target);
                     }
                     STOK => {
                         ip += 1;
+                        let tag = self.code.get_u16(ip);
+                        self.threads[id].event =
+                            self.events.push(true, index, tag, self.threads[id].event);
                     }
                     ETOK => {
+                        let tag = self.code.get_u16(ip);
+                        self.threads[id].event =
+                            self.events.push(false, index, tag, self.threads[id].event);
                         ip += 1;
                     }
                     byte_code => panic!("Unrecognized byte code! ({})", byte_code),
                 }
             }
-            self.threads[id].ip = ip;
+            id = self.threads[id].next;
         }
-        self.running.clear();
     }
 }

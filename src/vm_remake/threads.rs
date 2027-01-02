@@ -3,26 +3,26 @@ use std::ops::{Index, IndexMut};
 #[derive(Debug)]
 pub struct Thread {
     pub ip: u16,
+    saves: u16,
+    stack: u16,
+    deps: u64,
+    owner: u16,
     pub event: u32,
-    parent: u16,
-    left: u16,
-    right: u16,
+    prev: u16,
+    pub next: u16,
 }
 
 impl Thread {
     pub fn new() -> Self {
         Self {
             ip: 0,
+            saves: 0,
+            stack: 0,
+            deps: 0,
+            owner: 0,
             event: 0,
-            parent: 0,
-            left: 0,
-            right: 0,
-        }
-    }
-
-    fn reset(&mut self) {
-        unsafe {
-            std::ptr::write_bytes(self as *mut Self, 0, 1);
+            prev: 0,
+            next: 0,
         }
     }
 }
@@ -30,6 +30,8 @@ impl Thread {
 #[derive(Debug)]
 pub struct Threads {
     pool: Vec<Thread>,
+    pub first: u16,
+    last: u16,
     free: u16,
 }
 
@@ -37,83 +39,66 @@ impl Threads {
     pub fn new() -> Self {
         Self {
             pool: vec![Thread::new(), Thread::new()],
+            first: 1,
+            last: 1,
             free: 0,
         }
     }
 
-    fn alloc(&mut self) -> (u16, u16) {
-        let id1: u16;
-        let id2: u16;
-        if self.free == 0 {
-            if self.pool.len() + 1 > u16::MAX as usize {
-                panic!("Thread Limit Reached!");
-            }
-            id1 = self.pool.len() as u16;
-            id2 = id1 + 1;
-            self.pool.extend([Thread::new(), Thread::new()]);
-        } else {
-            id1 = self.free;
-            id2 = self[id1].right;
-            self[id1].right = 0;
-            self.free = self[id2].right;
-            self[id2].right = 0;
-        }
-        (id1, id2)
+    pub fn len(&self) -> u16 {
+        self.pool.len() as u16
     }
 
-    pub fn fork(&mut self, id: u16, left_ip: u16, right_ip: u16) -> (u16, u16) {
-        let (left_id, right_id) = self.alloc();
-        let [og, left, right] = unsafe {
+    pub fn fork(&mut self, id: u16, fork_ip: u16) -> u16 {
+        let fork_id: u16;
+        if self.free == 0 {
+            let len = self.pool.len();
+            if len >= u16::MAX as usize {
+                panic!("Thread Limit Reached!");
+            }
+            fork_id = len as u16;
+            self.pool.push(Thread::new());
+        } else {
+            fork_id = self.free;
+        }
+
+        let [og, fork] = unsafe {
             self.pool
-                .get_disjoint_unchecked_mut([id as usize, left_id as usize, right_id as usize])
+                .get_disjoint_unchecked_mut([id as usize, fork_id as usize])
         };
-        og.left = left_id;
-        og.right = right_id;
-        left.ip = left_ip;
-        left.event = og.event;
-        left.parent = id;
-        right.ip = right_ip;
-        right.event = og.event;
-        right.parent = id;
-        (left_id, right_id)
+        fork.ip = fork_ip;
+        fork.event = og.event;
+        self.free = fork.next;
+        fork.next = 0;
+        if self.last != 0 {
+            fork.prev = self.last;
+            let last = self.last;
+            self[last].next = fork_id;
+        } else {
+            fork.prev = 0;
+        }
+        self.last = fork_id;
+        fork_id
     }
 
     pub fn kill(&mut self, id: u16) {
-        let par_id = self[id].parent;
-        if par_id != 0 {
-            let par_first_id = self[par_id].left;
-            let mut par_second_id = self[par_id].right;
-            let [par, old, dead] = unsafe {
-                if id == par_first_id {
-                    self.pool.get_disjoint_unchecked_mut([
-                        par_id as usize,
-                        par_second_id as usize,
-                        par_first_id as usize,
-                    ])
-                } else {
-                    let val = self.pool.get_disjoint_unchecked_mut([
-                        par_id as usize,
-                        par_first_id as usize,
-                        par_second_id as usize,
-                    ]);
-                    par_second_id = par_first_id; //variable reuse
-                    val
-                }
-            };
-            par.ip = old.ip;
-            par.event = old.event;
-            par.left = old.left;
-            par.right = old.right;
-            old.reset();
-            dead.reset();
-            dead.right = par_second_id;
-            if self.free != 0 {
-                old.right = self.free;
-            }
-        } else if self.free != 0 {
-            self[id].right = self.free;
-        }
+        let prev = self[id].prev;
+        let next = self[id].next;
+        self[id].next = self.free;
         self.free = id;
+
+        if prev != 0 {
+            self[prev].next = next;
+        }
+        if next != 0 {
+            self[next].prev = prev;
+        }
+        if self.first == id {
+            self.first = next;
+        }
+        if self.last == id {
+            self.last = prev;
+        }
     }
 }
 

@@ -147,7 +147,7 @@ impl Threads {
             self.index = fork_id;
         }
         if self.last != 0 {
-            self[fork_id].prev = self.last;
+            fork.prev = self.last;
             let last = self.last;
             self[last].next = fork_id;
         }
